@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Health Fact Hunt</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+        }
+        .fact-sheet {
+            border: 2px solid #3b82f6;
+            padding: 15px;
+            margin-bottom: 20px;
+            border-radius: 8px;
+            background-color: #eff6ff;
+        }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3b82f6;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <header class="text-center py-6 bg-white shadow-lg rounded-xl mb-6">
+        <h1 class="text-3xl font-bold text-blue-700">Health Fact Scavenger Hunt</h1>
+        <p class="text-gray-500">The interactive tool for the digital classroom activity.</p>
+    </header>
+
+    <div id="app-container" class="space-y-6">
+        <div id="teacher-section" class="bg-red-50 p-6 rounded-lg shadow-md border-2 border-red-300">
+            <h2 class="text-xl font-semibold text-red-700 mb-4">Teacher Prep: Generate Content</h2>
+            <p class="mb-4 text-sm text-red-600">Click the button below to generate the 5 'Fact Sheets' and the answers. You must print and post the 5 Fact Sheets (A-E) before class.</p>
+            <button id="generate-btn" class="w-full bg-red-500 hover:bg-red-600 text-white font-bold py-2 px-4 rounded-lg transition duration-150 shadow-md" onclick="generateContent()">
+                Generate Reading Materials & Questions
+            </button>
+
+            <div id="content-display" class="mt-6 hidden">
+                <h3 class="text-lg font-bold text-red-700 mb-3">1. Print & Post These 5 Fact Sheets (A-E):</h3>
+                <div id="fact-sheets-for-printing" class="space-y-4">
+                    <!-- Fact Sheets will be injected here -->
+                </div>
+                
+                <h3 class="text-lg font-bold text-red-700 mt-6 mb-3">2. Digital Answer Key (For Teacher Reference):</h3>
+                <pre id="answer-key" class="bg-gray-100 p-3 rounded-lg text-xs overflow-auto h-40"></pre>
+            </div>
+        </div>
+
+        <div id="student-section" class="bg-white p-6 rounded-lg shadow-xl hidden">
+            <h2 class="text-2xl font-bold text-blue-600 mb-4">Group Activity: Fact Hunt</h2>
+            <p class="text-gray-500 mb-4">Use this device to check answers after running to the Fact Stations posted around the room.</p>
+            
+            <div id="score-container" class="mb-6 p-3 bg-blue-100 rounded-lg text-center">
+                <p class="text-xl font-bold text-blue-700">Score: <span id="score">0</span> / <span id="total-questions">12</span></p>
+            </div>
+
+            <div id="questions-list" class="space-y-4">
+                <!-- Questions and input fields will be injected here -->
+            </div>
+
+            <div id="completion-message" class="hidden text-center mt-8 p-4 bg-green-100 text-green-700 font-bold rounded-lg">
+                CONGRATULATIONS! You found all the facts!
+            </div>
+            
+            <!-- ✨ NEW AI FEATURE: FACT EXPANDER -->
+            <div class="mt-8 pt-6 border-t border-gray-200">
+                <h2 class="text-xl font-bold text-purple-600 mb-4">✨ Fact Expander: Deeper Learning</h2>
+                <p class="text-gray-500 mb-4 text-sm">Choose a Health Fact Station (A-E) your group liked, and the AI will provide a more detailed explanation for comprehension.</p>
+                
+                <div class="flex space-x-2 mb-4">
+                    <select id="station-select" class="p-2 border rounded-md flex-grow">
+                        <option value="" disabled selected>Select a Station (A-E)</option>
+                        <!-- Options populated by setupStudentActivity -->
+                    </select>
+                    <button id="expand-btn" onclick="expandFact()" class="bg-purple-500 hover:bg-purple-600 text-white font-bold py-2 px-4 rounded-md transition duration-150 shadow-md">
+                        Explain Fact Deeper
+                    </button>
+                </div>
+
+                <div id="expansion-output" class="bg-purple-50 p-4 rounded-lg italic text-gray-700 hidden">
+                    <p id="expansion-text">The expanded explanation will appear here...</p>
+                </div>
+                <div id="expansion-loading" class="text-center mt-4 hidden">
+                    <div class="loader ease-linear rounded-full border-4 border-t-4 border-gray-200 h-8 w-8 mb-2 mx-auto" style="border-top-color: #8b5cf6;"></div>
+                    <p class="text-purple-600 font-semibold text-sm">Generating explanation...</p>
+                </div>
+            </div>
+
+        </div>
+    </div>
+    
+    <div id="loading" class="text-center mt-10 hidden">
+        <div class="loader ease-linear rounded-full border-4 border-t-4 border-gray-200 h-12 w-12 mb-4 mx-auto" style="border-top-color: #3b82f6;"></div>
+        <p class="text-blue-600 font-semibold">Generating content with AI... Please wait.</p>
+    </div>
+
+</div>
+
+<script>
+    // Global state
+    let gameData = null;
+    let score = 0;
+    const TOTAL_QUESTIONS = 12;
+    const apiKey = ""; // API key is provided by the runtime environment
+
+    // Utility for exponential backoff retry logic
+    async function fetchWithRetry(url, options, maxRetries = 5) {
+        for (let i = 0; i < maxRetries; i++) {
+            try {
+                const response = await fetch(url, options);
+                if (!response.ok) {
+                    throw new Error(`HTTP error! status: ${response.status}`);
+                }
+                return await response.json();
+            } catch (error) {
+                console.error(`Attempt ${i + 1} failed:`, error);
+                if (i === maxRetries - 1) throw error;
+                const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+                await new Promise(resolve => setTimeout(resolve, delay));
+            }
+        }
+    }
+
+    // Function to generate content using the Gemini API
+    async function generateContent() {
+        const generateBtn = document.getElementById('generate-btn');
+        const loadingDiv = document.getElementById('loading');
+        
+        generateBtn.disabled = true;
+        generateBtn.textContent = 'Generating...';
+        loadingDiv.classList.remove('hidden');
+
+        const systemPrompt = "You are a content generator for a high-school English lesson. Your task is to create 5 short, separate texts about simple health topics (around 60-80 words each), suitable for a 16-year-old low-average reader (A2/B1 level). Then, create 12 specific, detail-oriented questions whose answers are explicitly found in those 5 texts. Use simple English and clear facts. Output the result in a single JSON object conforming to the schema.";
+        
+        const userQuery = "Generate 5 simple health texts (Station A-E) and 12 questions based only on those texts. Ensure the questions require scanning for numbers, names, or short phrases, not long sentences. Topics must be about physical health (sleep, water, food, exercise).";
+
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+        // Define the expected JSON structure
+        const responseSchema = {
+            type: "OBJECT",
+            properties: {
+                "texts": {
+                    type: "ARRAY",
+                    description: "Five distinct health facts, one for each station (A-E).",
+                    items: {
+                        type: "OBJECT",
+                        properties: {
+                            "station": { "type": "STRING", "description": "The station letter (A, B, C, D, or E)." },
+                            "title": { "type": "STRING" },
+                            "content": { "type": "STRING", "description": "The short health text (approx. 60-80 words)." }
+                        },
+                        required: ["station", "title", "content"]
+                    }
+                },
+                "questions": {
+                    type: "ARRAY",
+                    description: "Twelve specific, scannable questions based *only* on the texts.",
+                    items: {
+                        type: "OBJECT",
+                        properties: {
+                            "id": { "type": "INTEGER" },
+                            "question": { "type": "STRING" },
+                            "keyword": { "type": "STRING", "description": "The single keyword a student should scan for (e.g., 'protein', '8', 'water')." },
+                            "correctAnswer": { "type": "STRING", "description": "The exact, short answer found in the text." }
+                        },
+                        required: ["id", "question", "keyword", "correctAnswer"]
+                    }
+                }
+            },
+            required: ["texts", "questions"]
+        };
+
+        const payload = {
+            contents: [{ parts: [{ text: userQuery }] }],
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            generationConfig: {
+                responseMimeType: "application/json",
+                responseSchema: responseSchema
+            }
+        };
+
+        try {
+            const result = await fetchWithRetry(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            // Extract the JSON string and parse it
+            const jsonString = result.candidates[0].content.parts[0].text;
+            gameData = JSON.parse(jsonString);
+
+            displayTeacherContent(gameData);
+            setupStudentActivity(gameData);
+            
+            // Show the relevant sections
+            document.getElementById('teacher-section').classList.add('hidden');
+            document.getElementById('student-section').classList.remove('hidden');
+
+        } catch (error) {
+            console.error('Error generating content:', error);
+            // Revert button state on error
+            generateBtn.disabled = false;
+            generateBtn.textContent = 'Generate Reading Materials & Questions';
+            alert('Could not generate content. Please check the console for errors.');
+        } finally {
+            loadingDiv.classList.add('hidden');
+        }
+    }
+
+    // Displays the texts for the teacher to print and the answer key
+    function displayTeacherContent(data) {
+        const factSheetsDiv = document.getElementById('fact-sheets-for-printing');
+        const answerKeyPre = document.getElementById('answer-key');
+        
+        factSheetsDiv.innerHTML = data.texts.map(text => `
+            <div class="fact-sheet border-blue-500 bg-blue-50">
+                <h4 class="text-xl font-extrabold text-blue-800">FACT STATION ${text.station} - ${text.title.toUpperCase()}</h4>
+                <p class="text-gray-700 mt-2">${text.content}</p>
+            </div>
+        `).join('');
+
+        answerKeyPre.textContent = JSON.stringify(data.questions, null, 2);
+        document.getElementById('content-display').classList.remove('hidden');
+    }
+
+    // Sets up the student interactive interface and populates the expander dropdown
+    function setupStudentActivity(data) {
+        document.getElementById('total-questions').textContent = data.questions.length;
+        const questionsListDiv = document.getElementById('questions-list');
+        questionsListDiv.innerHTML = data.questions.map(q => `
+            <div id="q-${q.id}" class="p-4 bg-gray-100 rounded-lg shadow-sm border-l-4 border-blue-400">
+                <p class="font-semibold text-gray-800">Q${q.id}: ${q.question}</p>
+                <div class="flex mt-2 space-x-2">
+                    <input type="text" id="input-${q.id}" placeholder="Type short answer here..." class="flex-grow p-2 border rounded-md focus:ring-blue-500 focus:border-blue-500 text-sm" data-q-id="${q.id}" onkeypress="handleKeyPress(event, ${q.id})">
+                    <button onclick="checkAnswer(${q.id})" class="check-btn bg-blue-500 hover:bg-blue-600 text-white text-sm font-bold py-2 px-4 rounded-md transition duration-150">Check</button>
+                </div>
+                <p id="feedback-${q.id}" class="mt-2 text-sm italic"></p>
+            </div>
+        `).join('');
+
+        // Populate Fact Expander Dropdown
+        const stationSelect = document.getElementById('station-select');
+        stationSelect.innerHTML = '<option value="" disabled selected>Select a Station (A-E)</option>'; // Reset
+        data.texts.forEach(text => {
+            const option = document.createElement('option');
+            option.value = text.station;
+            option.textContent = `Station ${text.station} (${text.title})`;
+            stationSelect.appendChild(option);
+        });
+    }
+
+    // Handles enter key press on input field
+    function handleKeyPress(event, questionId) {
+        if (event.key === 'Enter') {
+            checkAnswer(questionId);
+        }
+    }
+
+    // Checks the student's answer
+    function checkAnswer(questionId) {
+        const inputField = document.getElementById(`input-${questionId}`);
+        const feedbackP = document.getElementById(`feedback-${questionId}`);
+        const questionDiv = document.getElementById(`q-${questionId}`);
+        const checkBtn = questionDiv.querySelector('.check-btn');
+
+        if (inputField.disabled) return; // Already answered
+
+        const userAnswer = inputField.value.trim().toLowerCase();
+        const questionData = gameData.questions.find(q => q.id === questionId);
+        const correctAnswer = questionData.correctAnswer.toLowerCase();
+
+        // Simple fuzzy match: check if the user answer contains the core correct answer
+        const isCorrect = userAnswer.includes(correctAnswer) || correctAnswer.includes(userAnswer);
+
+        feedbackP.textContent = '';
+        questionDiv.classList.remove('border-green-400', 'border-red-400', 'bg-red-50');
+        
+        if (isCorrect) {
+            score++;
+            document.getElementById('score').textContent = score;
+            feedbackP.textContent = 'Correct! Great scanning.';
+            feedbackP.className = 'mt-2 text-sm italic text-green-600 font-semibold';
+            questionDiv.classList.add('bg-green-50', 'border-green-400');
+            inputField.disabled = true;
+            checkBtn.disabled = true;
+            checkBtn.textContent = 'Found!';
+            checkBtn.classList.remove('bg-blue-500', 'hover:bg-blue-600');
+            checkBtn.classList.add('bg-green-500');
+
+            if (score === TOTAL_QUESTIONS) {
+                document.getElementById('completion-message').classList.remove('hidden');
+            }
+        } else {
+            feedbackP.textContent = 'Incorrect. Scan the texts again for the keyword: ' + questionData.keyword;
+            feedbackP.className = 'mt-2 text-sm italic text-red-600 font-semibold';
+            questionDiv.classList.add('bg-red-50', 'border-red-400');
+        }
+    }
+
+    // ✨ NEW AI FEATURE: Fact Expander Logic
+    async function expandFact() {
+        const stationSelect = document.getElementById('station-select');
+        const expandBtn = document.getElementById('expand-btn');
+        const expansionOutput = document.getElementById('expansion-output');
+        const expansionText = document.getElementById('expansion-text');
+        const loadingDiv = document.getElementById('expansion-loading');
+        
+        const selectedStation = stationSelect.value;
+        if (!selectedStation || !gameData) {
+            alert("Please select a Fact Station first.");
+            return;
+        }
+
+        const originalFact = gameData.texts.find(t => t.station === selectedStation);
+        if (!originalFact) return;
+
+        expandBtn.disabled = true;
+        expansionOutput.classList.add('hidden');
+        loadingDiv.classList.remove('hidden');
+        expansionText.textContent = '';
+
+        const systemPrompt = "You are an educational assistant for high school students. Your job is to take a short, simple health fact and expand it into a clear, single paragraph of about 100-120 words. Explain why this fact is important for a 16-year-old's daily life, using supportive and encouraging language.";
+        
+        const userQuery = `Elaborate on the following health fact: "${originalFact.content}"`;
+
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+
+        const payload = {
+            contents: [{ parts: [{ text: userQuery }] }],
+            systemInstruction: { parts: [{ text: systemPrompt }] }
+        };
+
+        try {
+            const result = await fetchWithRetry(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+
+            const text = result.candidates?.[0]?.content?.parts?.[0]?.text || "Could not generate expanded explanation.";
+            
+            expansionText.textContent = text;
+            expansionOutput.classList.remove('hidden');
+
+        } catch (error) {
+            console.error('Error expanding content:', error);
+            expansionText.textContent = 'Error: Failed to connect to the AI service. Please try again.';
+            expansionOutput.classList.remove('hidden');
+        } finally {
+            expandBtn.disabled = false;
+            loadingDiv.classList.add('hidden');
+        }
+    }
+
+    // Start with the teacher section visible
+    window.onload = function() {
+        document.getElementById('teacher-section').classList.remove('hidden');
+        document.getElementById('student-section').classList.add('hidden');
+    }
+</script>
+
+</body>
+</html>
